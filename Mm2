@@ -1,5 +1,5 @@
 -- ==========================================
--- SCRIPT (Sin Animación, Cuchillo Arreglado)
+-- SCRIPT (Versión Definitiva - Cero Errores de Lógica)
 -- ==========================================
 
 local Players = game:GetService("Players")
@@ -8,82 +8,179 @@ local LocalPlayer = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
 
 local Config = {
-    SilentAim = false,
-    GunHeadshot = false,
-    KnifeHeadshot = false,
-    AutoThrow = false, -- Nueva opción para el cuchillo
-    ESP = false,
-    FOV = 500
+    AutoShoot = false, SilentAim = false, ESP = false, 
+    DistanceESP = false, GunESP = false, HitboxExpander = false, 
+    HitboxSize = 5, FOV = 500
 }
 
 local Connections = {}
+local OriginalSizes = {}
+
+-- Limpieza de memoria si alguien sale del juego
+Players.PlayerRemoving:Connect(function(player)
+    OriginalSizes[player.Name] = nil
+end)
 
 -- ==========================================
--- 1. LÓGICA DE ESP (Estable)
+-- 1. LÓGICA DE HITBOX EXPANDER
+-- ==========================================
+local function updateHitbox()
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character then
+            local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                if Config.HitboxExpander then
+                    if not OriginalSizes[player.Name] then
+                        OriginalSizes[player.Name] = hrp.Size
+                    end
+                    
+                    hrp.Size = Vector3.new(Config.HitboxSize, Config.HitboxSize, Config.HitboxSize)
+                    hrp.CanCollide = false
+                    
+                    local visualBox = hrp:FindFirstChild("SCRIPT_HitboxVisual")
+                    if not visualBox then
+                        visualBox = Instance.new("BoxHandleAdornment")
+                        visualBox.Name = "SCRIPT_HitboxVisual"
+                        visualBox.Adornee = hrp
+                        visualBox.AlwaysOnTop = true
+                        visualBox.ZIndex = 10
+                        visualBox.Transparency = 0.5
+                        visualBox.Color3 = Color3.fromRGB(0, 255, 0)
+                        visualBox.Parent = hrp
+                    end
+                    visualBox.Size = hrp.Size
+                else
+                    if OriginalSizes[player.Name] then
+                        hrp.Size = OriginalSizes[player.Name]
+                        hrp.CanCollide = true
+                        OriginalSizes[player.Name] = nil
+                    end
+                    local visualBox = hrp:FindFirstChild("SCRIPT_HitboxVisual")
+                    if visualBox then visualBox:Destroy() end
+                end
+            end
+        end
+    end
+end
+table.insert(Connections, RunService.Stepped:Connect(updateHitbox))
+
+-- ==========================================
+-- 2. ESP DE JUGADORES Y DISTANCIA
 -- ==========================================
 local function getPlayerRole(player)
     local char = player.Character
     if not char then return "Innocent" end
     local backpack = player:FindFirstChild("Backpack")
-    
-    if (backpack and backpack:FindFirstChild("Knife")) or (char:FindFirstChild("Knife")) then 
-        return "Murderer"
-    elseif (backpack and backpack:FindFirstChild("Gun")) or (char:FindFirstChild("Gun")) then 
-        return "Sheriff"
+    if (backpack and backpack:FindFirstChild("Knife")) or (char:FindFirstChild("Knife")) then return "Murderer"
+    elseif (backpack and backpack:FindFirstChild("Gun")) or (char:FindFirstChild("Gun")) then return "Sheriff"
     end
     return "Innocent"
 end
 
 local function updateESP()
+    local myChar = LocalPlayer.Character
+    if not myChar or not myChar:FindFirstChild("HumanoidRootPart") then return end
+
     for _, player in pairs(Players:GetPlayers()) do
         if player ~= LocalPlayer and player.Character then
             local char = player.Character
+            local head = char:FindFirstChild("Head")
             local highlight = char:FindFirstChild("SCRIPT_ESP")
             
-            if Config.ESP then
+            -- ESP de Rol
+            if Config.ESP and head then
                 if not highlight then
                     highlight = Instance.new("Highlight")
                     highlight.Name = "SCRIPT_ESP"
                     highlight.Adornee = char
                     highlight.Parent = char
                 end
-                
                 local role = getPlayerRole(player)
-                if role == "Murderer" then 
-                    highlight.FillColor = Color3.fromRGB(255, 0, 0)
-                elseif role == "Sheriff" then 
-                    highlight.FillColor = Color3.fromRGB(0, 150, 255)
-                else 
-                    highlight.FillColor = Color3.fromRGB(0, 255, 0) 
-                end
-            elseif highlight then
+                highlight.FillColor = (role == "Murderer" and Color3.fromRGB(255, 0, 0)) or 
+                                      (role == "Sheriff" and Color3.fromRGB(0, 150, 255)) or 
+                                      Color3.fromRGB(0, 255, 0)
+            elseif highlight and not Config.ESP then
                 highlight:Destroy()
+            end
+
+            -- ESP de Distancia
+            if Config.DistanceESP and head then
+                local distGui = head:FindFirstChild("SCRIPT_DistGui")
+                if not distGui then
+                    distGui = Instance.new("BillboardGui")
+                    distGui.Name = "SCRIPT_DistGui"
+                    distGui.Size = UDim2.new(0, 100, 0, 50)
+                    distGui.StudsOffset = Vector3.new(0, 2.5, 0)
+                    distGui.AlwaysOnTop = true
+                    distGui.Parent = head
+                    
+                    local text = Instance.new("TextLabel")
+                    text.Size = UDim2.new(1, 0, 1, 0)
+                    text.BackgroundTransparency = 1
+                    text.TextColor3 = Color3.fromRGB(255, 255, 255)
+                    text.TextStrokeTransparency = 0
+                    text.Font = Enum.Font.GothamBold
+                    text.TextSize = 14
+                    text.Parent = distGui
+                end
+                local dist = math.floor((head.Position - myChar.HumanoidRootPart.Position).Magnitude)
+                if distGui:FindFirstChild("TextLabel") then
+                    distGui.TextLabel.Text = tostring(dist) .. " studs"
+                end
+            elseif head and head:FindFirstChild("SCRIPT_DistGui") then
+                head.SCRIPT_DistGui:Destroy()
             end
         end
     end
 end
-
 table.insert(Connections, RunService.Heartbeat:Connect(updateESP))
 
 -- ==========================================
--- 2. LÓGICA DE SILENT AIM Y AUTO-THROW
+-- 3. ESP DE ARMA (Corregido para apagarse)
+-- ==========================================
+task.spawn(function()
+    while task.wait(1) do
+        if Config.GunESP then
+            for _, obj in pairs(workspace:GetChildren()) do
+                if obj.Name == "Gun" and (obj:IsA("Model") or obj:IsA("Tool")) then
+                    if not obj:FindFirstChild("SCRIPT_GunESP") then
+                        local h = Instance.new("Highlight")
+                        h.Name = "SCRIPT_GunESP"
+                        h.Adornee = obj
+                        h.FillColor = Color3.fromRGB(255, 255, 0)
+                        h.Parent = obj
+                    end
+                end
+            end
+        else
+            -- Si está apagado, limpia los ESP de armas que queden
+            for _, obj in pairs(workspace:GetChildren()) do
+                local h = obj:FindFirstChild("SCRIPT_GunESP")
+                if h then h:Destroy() end
+            end
+        end
+    end
+end)
+
+-- ==========================================
+-- 4. COMBATE (Silent Aim / Auto Shoot)
 -- ==========================================
 local oldNamecall
 oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
     local method = getnamecallmethod()
     
-    if Config.SilentAim and (method == "InvokeServer" or method == "FireServer") then
+    if (Config.AutoShoot or Config.SilentAim) and method == "InvokeServer" and self.Name == "ShootGun" then
         local args = table.pack(...)
-        local myPos = Camera.CFrame.Position
+        local myChar = LocalPlayer.Character
+        local myPos = myChar and myChar:FindFirstChild("Head") and myChar.Head.Position or Camera.CFrame.Position
+        
         local targetHead = nil
         local shortestDist = math.huge
         
-        -- Buscar enemigo más cercano
         for _, p in pairs(Players:GetPlayers()) do
             if p ~= LocalPlayer and p.Character then
                 local hum = p.Character:FindFirstChild("Humanoid")
                 local head = p.Character:FindFirstChild("Head")
-                
                 if hum and hum.Health > 0 and head then
                     local dist = (head.Position - myPos).Magnitude
                     if dist < shortestDist and dist <= Config.FOV then
@@ -94,11 +191,11 @@ oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
             end
         end
 
-        -- Lógica para el ARMA
-        if targetHead and method == "InvokeServer" and self.Name == "ShootGun" then
-            local aimPart = Config.GunHeadshot and targetHead or targetHead.Parent:FindFirstChild("HumanoidRootPart")
-            if aimPart and args[1] then 
-                args[1] = CFrame.new(myPos, aimPart.Position) 
+        if targetHead and args[1] then
+            if typeof(args[1]) == "CFrame" then
+                args[1] = CFrame.new(myPos, targetHead.Position)
+            elseif typeof(args[1]) == "Vector3" then
+                args[1] = (targetHead.Position - myPos).Unit
             end
         end
         
@@ -109,55 +206,7 @@ oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
 end)
 
 -- ==========================================
--- 3. AUTO-THROW (Lanzamiento de cuchillo forzado)
--- ==========================================
--- Este bucle revisa si tienes el cuchillo equipado y lanza automáticamente al objetivo
-task.spawn(function()
-    while task.wait(0.1) do
-        if Config.AutoThrow and Config.SilentAim then
-            local char = LocalPlayer.Character
-            if char then
-                local knife = char:FindFirstChild("Knife")
-                if knife then
-                    -- Buscar al enemigo más cercano a la cabeza
-                    local targetHead = nil
-                    local shortestDist = math.huge
-                    local myPos = char.Head.Position
-                    
-                    for _, p in pairs(Players:GetPlayers()) do
-                        if p ~= LocalPlayer and p.Character then
-                            local hum = p.Character:FindFirstChild("Humanoid")
-                            local head = p.Character:FindFirstChild("Head")
-                            if hum and hum.Health > 0 and head then
-                                local dist = (head.Position - myPos).Magnitude
-                                if dist < shortestDist and dist <= Config.FOV then
-                                    shortestDist = dist
-                                    targetHead = head
-                                end
-                            end
-                        end
-                    end
-
-                    if targetHead then
-                        -- Forzamos la posición del mouse para que el cuchillo vaya a la cabeza
-                        local oldMouseHit = LocalPlayer:GetMouse().Hit
-                        LocalPlayer:GetMouse().Hit = CFrame.new(targetHead.Position)
-                        
-                        -- Activamos el cuchillo (simula el clic)
-                        knife:Activate()
-                        
-                        -- Restauramos el mouse (opcional, para evitar lag)
-                        task.wait(0.1)
-                        LocalPlayer:GetMouse().Hit = oldMouseHit
-                    end
-                end
-            end
-        end
-    end
-end)
-
--- ==========================================
--- 4. INTERFAZ (SCRIPT)
+-- 5. INTERFAZ GRÁFICA (WindUI)
 -- ==========================================
 local success, WindUI = pcall(function()
     return loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
@@ -170,38 +219,21 @@ local Window = WindUI:CreateWindow({
     Author = "Hecho a mano",
     Icon = "crosshair",
     Theme = "Dark",
-    Size = UDim2.fromOffset(550, 450),
+    Size = UDim2.fromOffset(550, 480),
 })
 
-local MainTab = Window:Tab({ Title = "Combat", Icon = "swords" })
-local AimSection = MainTab:Section({ Title = "Aim Configuration", Opened = true })
+local CombatTab = Window:Tab({ Title = "Combat", Icon = "swords" })
+local SheriffSection = CombatTab:Section({ Title = "Sheriff Tools", Opened = true })
 
-AimSection:Toggle({
-    Title = "Silent Aim",
-    Desc = "Redirige los disparos de forma invisible",
+SheriffSection:Toggle({
+    Title = "Auto Shoot / Silent Aim",
+    Desc = "Redirige los disparos al enemigo más cercano al hacer clic",
     Value = false,
-    Callback = function(state) Config.SilentAim = state end,
+    Callback = function(state) Config.AutoShoot = state; Config.SilentAim = state end,
 })
 
-AimSection:Toggle({
-    Title = "Headshot Arma",
-    Desc = "Fuerza el apuntado a la cabeza con el arma",
-    Value = false,
-    Callback = function(state) Config.GunHeadshot = state end,
-})
-
-AimSection:Toggle({
-    Title = "Auto Throw Cuchillo",
-    Desc = "Lanza el cuchillo automáticamente a la cabeza",
-    Value = false,
-    Callback = function(state) 
-        Config.AutoThrow = state 
-        Config.KnifeHeadshot = state -- Mantenemos compatibilidad
-    end,
-})
-
-AimSection:Slider({
-    Title = "FOV (Rango de Apuntado)",
+SheriffSection:Slider({
+    Title = "FOV (Rango)",
     Value = { Min = 50, Max = 1000, Default = 500 },
     Callback = function(val) Config.FOV = val end,
 })
@@ -210,42 +242,76 @@ local VisualTab = Window:Tab({ Title = "Visuals", Icon = "eye" })
 local EspSection = VisualTab:Section({ Title = "ESP Settings", Opened = true })
 
 EspSection:Toggle({
-    Title = "Activar ESP",
-    Desc = "Muestra resaltado por colores según el rol",
+    Title = "ESP Jugadores",
+    Desc = "Colores por rol (Rojo: Asesino, Azul: Sheriff)",
     Value = false,
-    Callback = function(state) 
-        Config.ESP = state 
-        if state then updateESP() end
+    Callback = function(state) Config.ESP = state end,
+})
+
+EspSection:Toggle({
+    Title = "ESP Distancia",
+    Desc = "Muestra la distancia en studs",
+    Value = false,
+    Callback = function(state) Config.DistanceESP = state end,
+})
+
+EspSection:Toggle({
+    Title = "ESP Arma (Gun)",
+    Desc = "Resalta la pistola tirada en el mapa",
+    Value = false,
+    Callback = function(state) Config.GunESP = state end,
+})
+
+local UtilTab = Window:Tab({ Title = "Utility", Icon = "cog" })
+local HitboxSection = UtilTab:Section({ Title = "Hitbox", Opened = true })
+
+HitboxSection:Toggle({
+    Title = "Hitbox Expander",
+    Desc = "Aumenta el tamaño de los enemigos (Caja verde)",
+    Value = false,
+    Callback = function(state) Config.HitboxExpander = state end,
+})
+
+HitboxSection:Slider({
+    Title = "Tamaño",
+    Value = { Min = 2, Max = 20, Default = 5 },
+    Callback = function(val) Config.HitboxSize = val end,
+})
+
+UtilTab:Button({
+    Title = "Teleport to Gun",
+    Desc = "Teletranspórtate a la pistola",
+    Icon = "move",
+    Callback = function()
+        local myChar = LocalPlayer.Character
+        if not myChar or not myChar:FindFirstChild("HumanoidRootPart") then return end
+        
+        local gun = workspace:FindFirstChild("Gun", true)
+        if gun then
+            myChar.HumanoidRootPart.CFrame = CFrame.new(gun.Position + Vector3.new(0, 3, 0))
+        end
     end,
 })
 
--- ==========================================
--- 5. CIERRE LIMPIO
--- ==========================================
-local MiscTab = Window:Tab({ Title = "System", Icon = "cog" })
+local MiscTab = Window:Tab({ Title = "System", Icon = "trash" })
 MiscTab:Button({
     Title = "Unload",
-    Desc = "Desactiva todo y cierra el menú",
+    Desc = "Limpia la memoria y cierra el menú",
     Icon = "trash",
     Callback = function()
-        if oldNamecall then
-            pcall(function() hookmetamethod(game, "__namecall", oldNamecall) end)
-        end
-        
+        if oldNamecall then pcall(function() hookmetamethod(game, "__namecall", oldNamecall) end) end
         for _, conn in pairs(Connections) do
-            if typeof(conn) == "RBXScriptConnection" then
-                conn:Disconnect()
-            end
+            if typeof(conn) == "RBXScriptConnection" then conn:Disconnect() end
         end
         table.clear(Connections)
         
-        for _, p in pairs(Players:GetPlayers()) do
-            if p.Character then
-                local h = p.Character:FindFirstChild("SCRIPT_ESP")
-                if h then h:Destroy() end
+        for _, obj in pairs(workspace:GetChildren()) do
+            for _, child in pairs(obj:GetChildren()) do
+                if child.Name == "SCRIPT_ESP" or child.Name == "SCRIPT_GunESP" or child.Name == "SCRIPT_DistGui" or child.Name == "SCRIPT_HitboxVisual" then
+                    child:Destroy()
+                end
             end
         end
-        
         pcall(function() Window:Close() end)
     end,
 })
