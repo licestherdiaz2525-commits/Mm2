@@ -1,0 +1,292 @@
+-- ==========================================
+-- SCRIPT (Versión Definitiva Blindada)
+-- ==========================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- Configuración de las opciones
+local Config = {
+    SilentAim = false,
+    GunHeadshot = false,
+    KnifeHeadshot = false,
+    ESP = false,
+    FOV = 500
+}
+
+local Connections = {}
+
+-- ==========================================
+-- 1. ANIMACIÓN DE ENTRADA (SCRIPT + No echo con AI)
+-- ==========================================
+task.spawn(function()
+    local LoadingGui = Instance.new("ScreenGui")
+    LoadingGui.Name = "SCRIPT_Loading"
+    LoadingGui.IgnoreGuiInset = true
+    LoadingGui.DisplayOrder = 999999
+    LoadingGui.Parent = CoreGui
+
+    local Background = Instance.new("Frame")
+    Background.Size = UDim2.new(1, 0, 1, 0)
+    Background.BackgroundColor3 = Color3.fromRGB(5, 5, 5)
+    Background.BorderSizePixel = 0
+    Background.Parent = LoadingGui
+
+    local Title = Instance.new("TextLabel")
+    Title.Size = UDim2.new(1, 0, 0, 100)
+    Title.Position = UDim2.new(0, 0, 0.25, 0)
+    Title.BackgroundTransparency = 1
+    Title.Text = "SCRIPT" -- Nombre exacto
+    Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+    Title.Font = Enum.Font.GothamBlack
+    Title.TextSize = 70
+    Title.TextTransparency = 1
+    Title.Parent = Background
+
+    local SubTitle = Instance.new("TextLabel")
+    SubTitle.Size = UDim2.new(1, 0, 0, 50)
+    SubTitle.Position = UDim2.new(0, 0, 0.35, 0)
+    SubTitle.BackgroundTransparency = 1
+    SubTitle.Text = "No echo con AI" -- Texto pedido
+    SubTitle.TextColor3 = Color3.fromRGB(180, 180, 180)
+    SubTitle.Font = Enum.Font.GothamMedium
+    SubTitle.TextSize = 22
+    SubTitle.TextTransparency = 1
+    SubTitle.Parent = Background
+
+    local Counter = Instance.new("TextLabel")
+    Counter.Size = UDim2.new(1, 0, 0, 50)
+    Counter.Position = UDim2.new(0, 0, 0.8, 0)
+    Counter.BackgroundTransparency = 1
+    Counter.Text = "0%"
+    Counter.TextColor3 = Color3.fromRGB(0, 255, 128)
+    Counter.Font = Enum.Font.GothamBold
+    Counter.TextSize = 32
+    Counter.TextTransparency = 1
+    Counter.Parent = Background
+
+    TweenService:Create(Title, TweenInfo.new(1.2), {TextTransparency = 0}):Play()
+    TweenService:Create(SubTitle, TweenInfo.new(1.5), {TextTransparency = 0}):Play()
+    TweenService:Create(Counter, TweenInfo.new(1.8), {TextTransparency = 0}):Play()
+
+    local progress = 0
+    while progress < 100 do
+        progress = math.min(progress + math.random(2, 6), 100)
+        Counter.Text = tostring(progress) .. "%"
+        task.wait(0.04)
+    end
+    
+    task.wait(0.4)
+    local fadeOut = TweenService:Create(Background, TweenInfo.new(0.8), {BackgroundTransparency = 1})
+    TweenService:Create(Title, TweenInfo.new(0.8), {TextTransparency = 1}):Play()
+    TweenService:Create(SubTitle, TweenInfo.new(0.8), {TextTransparency = 1}):Play()
+    TweenService:Create(Counter, TweenInfo.new(0.8), {TextTransparency = 1}):Play()
+    
+    fadeOut:Play()
+    fadeOut.Completed:Wait()
+    LoadingGui:Destroy()
+end)
+
+-- ==========================================
+-- 2. LÓGICA DE ESP (Anti-Bugs)
+-- ==========================================
+local function getPlayerRole(player)
+    local char = player.Character
+    if not char then return "Innocent" end
+    local backpack = player:FindFirstChild("Backpack")
+    
+    -- Revisa manos e inventario
+    if (backpack and backpack:FindFirstChild("Knife")) or (char:FindFirstChild("Knife")) then 
+        return "Murderer"
+    elseif (backpack and backpack:FindFirstChild("Gun")) or (char:FindFirstChild("Gun")) then 
+        return "Sheriff"
+    end
+    return "Innocent"
+end
+
+local function updateESP()
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character then
+            local char = player.Character
+            local highlight = char:FindFirstChild("SCRIPT_ESP")
+            
+            if Config.ESP then
+                if not highlight then
+                    highlight = Instance.new("Highlight")
+                    highlight.Name = "SCRIPT_ESP"
+                    highlight.Adornee = char
+                    highlight.Parent = char
+                end
+                
+                local role = getPlayerRole(player)
+                if role == "Murderer" then 
+                    highlight.FillColor = Color3.fromRGB(255, 0, 0)
+                elseif role == "Sheriff" then 
+                    highlight.FillColor = Color3.fromRGB(0, 150, 255)
+                else 
+                    highlight.FillColor = Color3.fromRGB(0, 255, 0) 
+                end
+            elseif highlight then
+                highlight:Destroy()
+            end
+        end
+    end
+end
+
+-- Usamos Heartbeat para el ESP (es más estable que RenderStepped)
+table.insert(Connections, RunService.Heartbeat:Connect(updateESP))
+
+-- ==========================================
+-- 3. LÓGICA DE SILENT AIM (Totalmente Funcional)
+-- ==========================================
+local oldNamecall
+oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+    local method = getnamecallmethod()
+    
+    -- Solo actuar si el Silent Aim está encendido y es un evento remoto
+    if Config.SilentAim and (method == "InvokeServer" or method == "FireServer") then
+        local args = table.pack(...) -- table.pack evita errores de argumentos
+        local myPos = Camera.CFrame.Position
+        local targetHead = nil
+        local shortestDist = math.huge
+        
+        -- Buscar al enemigo más cercano
+        for _, p in pairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and p.Character then
+                local hum = p.Character:FindFirstChild("Humanoid")
+                local head = p.Character:FindFirstChild("Head")
+                
+                if hum and hum.Health > 0 and head then
+                    local dist = (head.Position - myPos).Magnitude
+                    -- Solo apuntar si está dentro del FOV
+                    if dist < shortestDist and dist <= Config.FOV then
+                        shortestDist = dist
+                        targetHead = head
+                    end
+                end
+            end
+        end
+
+        -- Lógica del ARMA (Nombre exacto de la herramienta)
+        if targetHead and method == "InvokeServer" and self.Name == "ShootGun" then
+            local aimPart = Config.GunHeadshot and targetHead or targetHead.Parent:FindFirstChild("HumanoidRootPart")
+            if aimPart and args[1] then 
+                -- Sobrescribir la posición del disparo
+                args[1] = CFrame.new(myPos, aimPart.Position) 
+            end
+        end
+
+        -- Lógica del CUCHILLO (Nombre exacto: Throw)
+        if targetHead and method == "FireServer" and self.Name == "Throw" and Config.KnifeHeadshot then
+            if typeof(args[1]) == "CFrame" then
+                args[1] = CFrame.new(myPos, targetHead.Position)
+            elseif typeof(args[1]) == "Vector3" then
+                args[1] = (targetHead.Position - myPos).Unit
+            end
+        end
+        
+        -- Devolver los argumentos modificados (table.unpack es la clave)
+        return oldNamecall(self, table.unpack(args, 1, args.n))
+    end
+    
+    return oldNamecall(self, ...)
+end)
+
+-- ==========================================
+-- 4. INTERFAZ (SCRIPT Hub)
+-- ==========================================
+local success, WindUI = pcall(function()
+    return loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
+end)
+
+if not success then
+    print("Error cargando la UI. Verifica tu ejecutor.")
+    return
+end
+
+local Window = WindUI:CreateWindow({
+    Title = "SCRIPT",
+    Author = "Hecho a mano",
+    Icon = "crosshair",
+    Theme = "Dark",
+    Size = UDim2.fromOffset(550, 450),
+})
+
+local MainTab = Window:Tab({ Title = "Combat", Icon = "swords" })
+
+local AimSection = MainTab:Section({ Title = "Aim Configuration", Opened = true })
+
+AimSection:Toggle({
+    Title = "Silent Aim",
+    Desc = "Redirige los disparos de forma invisible",
+    Value = false,
+    Callback = function(state) Config.SilentAim = state end,
+})
+
+AimSection:Toggle({
+    Title = "Headshot Arma",
+    Desc = "Fuerza el apuntado a la cabeza con el arma",
+    Value = false,
+    Callback = function(state) Config.GunHeadshot = state end,
+})
+
+AimSection:Toggle({
+    Title = "Headshot Cuchillo",
+    Desc = "Fuerza el lanzamiento a la cabeza",
+    Value = false,
+    Callback = function(state) Config.KnifeHeadshot = state end,
+})
+
+AimSection:Slider({
+    Title = "FOV (Rango de Apuntado)",
+    Value = { Min = 50, Max = 1000, Default = 500 },
+    Callback = function(val) Config.FOV = val end,
+})
+
+local VisualTab = Window:Tab({ Title = "Visuals", Icon = "eye" })
+local EspSection = VisualTab:Section({ Title = "ESP Settings", Opened = true })
+
+EspSection:Toggle({
+    Title = "Activar ESP",
+    Desc = "Muestra resaltado por colores según el rol",
+    Value = false,
+    Callback = function(state) 
+        Config.ESP = state 
+        if state then updateESP() end
+    end,
+})
+
+-- ==========================================
+-- 5. CIERRE LIMPIO
+-- ==========================================
+local MiscTab = Window:Tab({ Title = "System", Icon = "cog" })
+MiscTab:Button({
+    Title = "Unload",
+    Desc = "Desactiva todo y cierra el menú",
+    Icon = "trash",
+    Callback = function()
+        if oldNamecall then
+            pcall(function() hookmetamethod(game, "__namecall", oldNamecall) end)
+        end
+        
+        for _, conn in pairs(Connections) do
+            if typeof(conn) == "RBXScriptConnection" then
+                conn:Disconnect()
+            end
+        end
+        table.clear(Connections)
+        
+        for _, p in pairs(Players:GetPlayers()) do
+            if p.Character then
+                local h = p.Character:FindFirstChild("SCRIPT_ESP")
+                if h then h:Destroy() end
+            end
+        end
+        
+        pcall(function() Window:Close() end)
+    end,
+})
