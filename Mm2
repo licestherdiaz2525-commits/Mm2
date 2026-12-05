@@ -1,19 +1,17 @@
 -- ==========================================
--- SCRIPT (Versión Definitiva Blindada)
+-- SCRIPT (Sin Animación, Cuchillo Arreglado)
 -- ==========================================
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
-local CoreGui = game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
 
--- Configuración de las opciones
 local Config = {
     SilentAim = false,
     GunHeadshot = false,
     KnifeHeadshot = false,
+    AutoThrow = false, -- Nueva opción para el cuchillo
     ESP = false,
     FOV = 500
 }
@@ -21,85 +19,13 @@ local Config = {
 local Connections = {}
 
 -- ==========================================
--- 1. ANIMACIÓN DE ENTRADA (SCRIPT + No echo con AI)
--- ==========================================
-task.spawn(function()
-    local LoadingGui = Instance.new("ScreenGui")
-    LoadingGui.Name = "SCRIPT_Loading"
-    LoadingGui.IgnoreGuiInset = true
-    LoadingGui.DisplayOrder = 999999
-    LoadingGui.Parent = CoreGui
-
-    local Background = Instance.new("Frame")
-    Background.Size = UDim2.new(1, 0, 1, 0)
-    Background.BackgroundColor3 = Color3.fromRGB(5, 5, 5)
-    Background.BorderSizePixel = 0
-    Background.Parent = LoadingGui
-
-    local Title = Instance.new("TextLabel")
-    Title.Size = UDim2.new(1, 0, 0, 100)
-    Title.Position = UDim2.new(0, 0, 0.25, 0)
-    Title.BackgroundTransparency = 1
-    Title.Text = "SCRIPT" -- Nombre exacto
-    Title.TextColor3 = Color3.fromRGB(255, 255, 255)
-    Title.Font = Enum.Font.GothamBlack
-    Title.TextSize = 70
-    Title.TextTransparency = 1
-    Title.Parent = Background
-
-    local SubTitle = Instance.new("TextLabel")
-    SubTitle.Size = UDim2.new(1, 0, 0, 50)
-    SubTitle.Position = UDim2.new(0, 0, 0.35, 0)
-    SubTitle.BackgroundTransparency = 1
-    SubTitle.Text = "No echo con AI" -- Texto pedido
-    SubTitle.TextColor3 = Color3.fromRGB(180, 180, 180)
-    SubTitle.Font = Enum.Font.GothamMedium
-    SubTitle.TextSize = 22
-    SubTitle.TextTransparency = 1
-    SubTitle.Parent = Background
-
-    local Counter = Instance.new("TextLabel")
-    Counter.Size = UDim2.new(1, 0, 0, 50)
-    Counter.Position = UDim2.new(0, 0, 0.8, 0)
-    Counter.BackgroundTransparency = 1
-    Counter.Text = "0%"
-    Counter.TextColor3 = Color3.fromRGB(0, 255, 128)
-    Counter.Font = Enum.Font.GothamBold
-    Counter.TextSize = 32
-    Counter.TextTransparency = 1
-    Counter.Parent = Background
-
-    TweenService:Create(Title, TweenInfo.new(1.2), {TextTransparency = 0}):Play()
-    TweenService:Create(SubTitle, TweenInfo.new(1.5), {TextTransparency = 0}):Play()
-    TweenService:Create(Counter, TweenInfo.new(1.8), {TextTransparency = 0}):Play()
-
-    local progress = 0
-    while progress < 100 do
-        progress = math.min(progress + math.random(2, 6), 100)
-        Counter.Text = tostring(progress) .. "%"
-        task.wait(0.04)
-    end
-    
-    task.wait(0.4)
-    local fadeOut = TweenService:Create(Background, TweenInfo.new(0.8), {BackgroundTransparency = 1})
-    TweenService:Create(Title, TweenInfo.new(0.8), {TextTransparency = 1}):Play()
-    TweenService:Create(SubTitle, TweenInfo.new(0.8), {TextTransparency = 1}):Play()
-    TweenService:Create(Counter, TweenInfo.new(0.8), {TextTransparency = 1}):Play()
-    
-    fadeOut:Play()
-    fadeOut.Completed:Wait()
-    LoadingGui:Destroy()
-end)
-
--- ==========================================
--- 2. LÓGICA DE ESP (Anti-Bugs)
+-- 1. LÓGICA DE ESP (Estable)
 -- ==========================================
 local function getPlayerRole(player)
     local char = player.Character
     if not char then return "Innocent" end
     local backpack = player:FindFirstChild("Backpack")
     
-    -- Revisa manos e inventario
     if (backpack and backpack:FindFirstChild("Knife")) or (char:FindFirstChild("Knife")) then 
         return "Murderer"
     elseif (backpack and backpack:FindFirstChild("Gun")) or (char:FindFirstChild("Gun")) then 
@@ -137,24 +63,22 @@ local function updateESP()
     end
 end
 
--- Usamos Heartbeat para el ESP (es más estable que RenderStepped)
 table.insert(Connections, RunService.Heartbeat:Connect(updateESP))
 
 -- ==========================================
--- 3. LÓGICA DE SILENT AIM (Totalmente Funcional)
+-- 2. LÓGICA DE SILENT AIM Y AUTO-THROW
 -- ==========================================
 local oldNamecall
 oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
     local method = getnamecallmethod()
     
-    -- Solo actuar si el Silent Aim está encendido y es un evento remoto
     if Config.SilentAim and (method == "InvokeServer" or method == "FireServer") then
-        local args = table.pack(...) -- table.pack evita errores de argumentos
+        local args = table.pack(...)
         local myPos = Camera.CFrame.Position
         local targetHead = nil
         local shortestDist = math.huge
         
-        -- Buscar al enemigo más cercano
+        -- Buscar enemigo más cercano
         for _, p in pairs(Players:GetPlayers()) do
             if p ~= LocalPlayer and p.Character then
                 local hum = p.Character:FindFirstChild("Humanoid")
@@ -162,7 +86,6 @@ oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
                 
                 if hum and hum.Health > 0 and head then
                     local dist = (head.Position - myPos).Magnitude
-                    -- Solo apuntar si está dentro del FOV
                     if dist < shortestDist and dist <= Config.FOV then
                         shortestDist = dist
                         targetHead = head
@@ -171,25 +94,14 @@ oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
             end
         end
 
-        -- Lógica del ARMA (Nombre exacto de la herramienta)
+        -- Lógica para el ARMA
         if targetHead and method == "InvokeServer" and self.Name == "ShootGun" then
             local aimPart = Config.GunHeadshot and targetHead or targetHead.Parent:FindFirstChild("HumanoidRootPart")
             if aimPart and args[1] then 
-                -- Sobrescribir la posición del disparo
                 args[1] = CFrame.new(myPos, aimPart.Position) 
             end
         end
-
-        -- Lógica del CUCHILLO (Nombre exacto: Throw)
-        if targetHead and method == "FireServer" and self.Name == "Throw" and Config.KnifeHeadshot then
-            if typeof(args[1]) == "CFrame" then
-                args[1] = CFrame.new(myPos, targetHead.Position)
-            elseif typeof(args[1]) == "Vector3" then
-                args[1] = (targetHead.Position - myPos).Unit
-            end
-        end
         
-        -- Devolver los argumentos modificados (table.unpack es la clave)
         return oldNamecall(self, table.unpack(args, 1, args.n))
     end
     
@@ -197,16 +109,61 @@ oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
 end)
 
 -- ==========================================
--- 4. INTERFAZ (SCRIPT Hub)
+-- 3. AUTO-THROW (Lanzamiento de cuchillo forzado)
+-- ==========================================
+-- Este bucle revisa si tienes el cuchillo equipado y lanza automáticamente al objetivo
+task.spawn(function()
+    while task.wait(0.1) do
+        if Config.AutoThrow and Config.SilentAim then
+            local char = LocalPlayer.Character
+            if char then
+                local knife = char:FindFirstChild("Knife")
+                if knife then
+                    -- Buscar al enemigo más cercano a la cabeza
+                    local targetHead = nil
+                    local shortestDist = math.huge
+                    local myPos = char.Head.Position
+                    
+                    for _, p in pairs(Players:GetPlayers()) do
+                        if p ~= LocalPlayer and p.Character then
+                            local hum = p.Character:FindFirstChild("Humanoid")
+                            local head = p.Character:FindFirstChild("Head")
+                            if hum and hum.Health > 0 and head then
+                                local dist = (head.Position - myPos).Magnitude
+                                if dist < shortestDist and dist <= Config.FOV then
+                                    shortestDist = dist
+                                    targetHead = head
+                                end
+                            end
+                        end
+                    end
+
+                    if targetHead then
+                        -- Forzamos la posición del mouse para que el cuchillo vaya a la cabeza
+                        local oldMouseHit = LocalPlayer:GetMouse().Hit
+                        LocalPlayer:GetMouse().Hit = CFrame.new(targetHead.Position)
+                        
+                        -- Activamos el cuchillo (simula el clic)
+                        knife:Activate()
+                        
+                        -- Restauramos el mouse (opcional, para evitar lag)
+                        task.wait(0.1)
+                        LocalPlayer:GetMouse().Hit = oldMouseHit
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- ==========================================
+-- 4. INTERFAZ (SCRIPT)
 -- ==========================================
 local success, WindUI = pcall(function()
     return loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
 end)
 
-if not success then
-    print("Error cargando la UI. Verifica tu ejecutor.")
-    return
-end
+if not success then return end
 
 local Window = WindUI:CreateWindow({
     Title = "SCRIPT",
@@ -217,7 +174,6 @@ local Window = WindUI:CreateWindow({
 })
 
 local MainTab = Window:Tab({ Title = "Combat", Icon = "swords" })
-
 local AimSection = MainTab:Section({ Title = "Aim Configuration", Opened = true })
 
 AimSection:Toggle({
@@ -235,10 +191,13 @@ AimSection:Toggle({
 })
 
 AimSection:Toggle({
-    Title = "Headshot Cuchillo",
-    Desc = "Fuerza el lanzamiento a la cabeza",
+    Title = "Auto Throw Cuchillo",
+    Desc = "Lanza el cuchillo automáticamente a la cabeza",
     Value = false,
-    Callback = function(state) Config.KnifeHeadshot = state end,
+    Callback = function(state) 
+        Config.AutoThrow = state 
+        Config.KnifeHeadshot = state -- Mantenemos compatibilidad
+    end,
 })
 
 AimSection:Slider({
