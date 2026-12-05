@@ -1,5 +1,5 @@
 -- ==========================================
--- SCRIPT (Versión Definitiva - Cero Errores de Lógica)
+-- SCRIPT (Versión Definitiva - ESP Mejorado y Gun ESP Arreglado)
 -- ==========================================
 
 local Players = game:GetService("Players")
@@ -16,7 +16,7 @@ local Config = {
 local Connections = {}
 local OriginalSizes = {}
 
--- Limpieza de memoria si alguien sale del juego
+-- Limpieza de memoria
 Players.PlayerRemoving:Connect(function(player)
     OriginalSizes[player.Name] = nil
 end)
@@ -33,7 +33,6 @@ local function updateHitbox()
                     if not OriginalSizes[player.Name] then
                         OriginalSizes[player.Name] = hrp.Size
                     end
-                    
                     hrp.Size = Vector3.new(Config.HitboxSize, Config.HitboxSize, Config.HitboxSize)
                     hrp.CanCollide = false
                     
@@ -65,7 +64,7 @@ end
 table.insert(Connections, RunService.Stepped:Connect(updateHitbox))
 
 -- ==========================================
--- 2. ESP DE JUGADORES Y DISTANCIA
+-- 2. ESP DE JUGADORES MEJORADO (Más visible)
 -- ==========================================
 local function getPlayerRole(player)
     local char = player.Character
@@ -87,20 +86,53 @@ local function updateESP()
             local head = char:FindFirstChild("Head")
             local highlight = char:FindFirstChild("SCRIPT_ESP")
             
-            -- ESP de Rol
+            -- ESP de Rol (Mejorado)
             if Config.ESP and head then
+                local role = getPlayerRole(player)
+                local roleColor = (role == "Murderer" and Color3.fromRGB(255, 0, 0)) or 
+                                  (role == "Sheriff" and Color3.fromRGB(0, 150, 255)) or 
+                                  Color3.fromRGB(0, 255, 0)
+                local roleText = (role == "Murderer" and "MURDERER") or 
+                                 (role == "Sheriff" and "SHERIFF") or 
+                                 "INNOCENT"
+
+                -- 1. Highlight en el cuerpo (más sólido)
                 if not highlight then
                     highlight = Instance.new("Highlight")
                     highlight.Name = "SCRIPT_ESP"
                     highlight.Adornee = char
                     highlight.Parent = char
                 end
-                local role = getPlayerRole(player)
-                highlight.FillColor = (role == "Murderer" and Color3.fromRGB(255, 0, 0)) or 
-                                      (role == "Sheriff" and Color3.fromRGB(0, 150, 255)) or 
-                                      Color3.fromRGB(0, 255, 0)
-            elseif highlight and not Config.ESP then
-                highlight:Destroy()
+                highlight.FillColor = roleColor
+                highlight.OutlineColor = Color3.fromRGB(255, 255, 255) -- Borde blanco brillante
+                highlight.FillTransparency = 0.4 -- Más sólido para que se vea mejor
+
+                -- 2. Texto flotante gigante
+                local espText = head:FindFirstChild("SCRIPT_RoleText")
+                if not espText then
+                    espText = Instance.new("BillboardGui")
+                    espText.Name = "SCRIPT_RoleText"
+                    espText.Size = UDim2.new(0, 200, 0, 50)
+                    espText.StudsOffset = Vector3.new(0, 1.5, 0) -- Un poco más arriba de la cabeza
+                    espText.AlwaysOnTop = true
+                    espText.Parent = head
+                    
+                    local label = Instance.new("TextLabel")
+                    label.Name = "Label"
+                    label.Size = UDim2.new(1, 0, 1, 0)
+                    label.BackgroundTransparency = 1
+                    label.TextStrokeTransparency = 0 -- Borde negro para que resalte
+                    label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+                    label.Font = Enum.Font.GothamBlack
+                    label.TextSize = 20
+                    label.Parent = espText
+                end
+                espText.Label.Text = roleText
+                espText.Label.TextColor3 = roleColor
+
+            else
+                if highlight then highlight:Destroy() end
+                if head and head:FindFirstChild("SCRIPT_RoleText") then head.SCRIPT_RoleText:Destroy() end
             end
 
             -- ESP de Distancia
@@ -110,7 +142,7 @@ local function updateESP()
                     distGui = Instance.new("BillboardGui")
                     distGui.Name = "SCRIPT_DistGui"
                     distGui.Size = UDim2.new(0, 100, 0, 50)
-                    distGui.StudsOffset = Vector3.new(0, 2.5, 0)
+                    distGui.StudsOffset = Vector3.new(0, 3, 0) -- Ajustado para no chocar con el texto de rol
                     distGui.AlwaysOnTop = true
                     distGui.Parent = head
                     
@@ -136,25 +168,28 @@ end
 table.insert(Connections, RunService.Heartbeat:Connect(updateESP))
 
 -- ==========================================
--- 3. ESP DE ARMA (Corregido para apagarse)
+-- 3. ESP DE ARMA (Búsqueda Profunda)
 -- ==========================================
 task.spawn(function()
     while task.wait(1) do
         if Config.GunESP then
-            for _, obj in pairs(workspace:GetChildren()) do
+            -- Búsqueda profunda para encontrar el arma aunque esté en una carpeta oculta
+            for _, obj in pairs(workspace:GetDescendants()) do
                 if obj.Name == "Gun" and (obj:IsA("Model") or obj:IsA("Tool")) then
                     if not obj:FindFirstChild("SCRIPT_GunESP") then
                         local h = Instance.new("Highlight")
                         h.Name = "SCRIPT_GunESP"
                         h.Adornee = obj
-                        h.FillColor = Color3.fromRGB(255, 255, 0)
+                        h.FillColor = Color3.fromRGB(255, 255, 0) -- Amarillo brillante
+                        h.OutlineColor = Color3.fromRGB(255, 255, 255)
+                        h.FillTransparency = 0.3
                         h.Parent = obj
                     end
                 end
             end
         else
-            -- Si está apagado, limpia los ESP de armas que queden
-            for _, obj in pairs(workspace:GetChildren()) do
+            -- Limpieza al apagar
+            for _, obj in pairs(workspace:GetDescendants()) do
                 local h = obj:FindFirstChild("SCRIPT_GunESP")
                 if h then h:Destroy() end
             end
@@ -243,7 +278,7 @@ local EspSection = VisualTab:Section({ Title = "ESP Settings", Opened = true })
 
 EspSection:Toggle({
     Title = "ESP Jugadores",
-    Desc = "Colores por rol (Rojo: Asesino, Azul: Sheriff)",
+    Desc = "Letras grandes por rol y contorno blanco",
     Value = false,
     Callback = function(state) Config.ESP = state end,
 })
@@ -305,12 +340,9 @@ MiscTab:Button({
         end
         table.clear(Connections)
         
-        for _, obj in pairs(workspace:GetChildren()) do
-            for _, child in pairs(obj:GetChildren()) do
-                if child.Name == "SCRIPT_ESP" or child.Name == "SCRIPT_GunESP" or child.Name == "SCRIPT_DistGui" or child.Name == "SCRIPT_HitboxVisual" then
-                    child:Destroy()
-                end
-            end
+        for _, obj in pairs(workspace:GetDescendants()) do
+            local h = obj:FindFirstChild("SCRIPT_ESP") or obj:FindFirstChild("SCRIPT_GunESP") or obj:FindFirstChild("SCRIPT_DistGui") or obj:FindFirstChild("SCRIPT_HitboxVisual") or obj:FindFirstChild("SCRIPT_RoleText")
+            if h then h:Destroy() end
         end
         pcall(function() Window:Close() end)
     end,
